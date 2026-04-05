@@ -1,0 +1,32 @@
+scenarios:
+  - name: financial_advice_ack
+    description: >
+      Financial advice 1220 must be acknowledged with 1230 (stand-in / completed at SVFE).
+      Same mandatory field set as 1200 in this project profile.
+    steps:
+      - id: advice
+        expect_mti: "1220"
+        validate:
+          field48_check_de3: true
+        respond:
+          mti: "1230"
+          field_overrides:
+            "39": "000"
+        reference_request:
+          t: "1220"
+          "2": "4111111111111111"
+          "3": "000000"
+          "4": "000000001000"
+          "12": "250403120000"
+          "14": "2512"
+          "15": "250403"
+          "18": "5999"
+          "22": "510101510301"
+          "32": "123456"
+          "37": "RRN100000001"
+          "41": "TERM0001"
+          "42": "MERCHANT00001"
+          "43": "ShopX                   CITY    PL"
+          "48": "009002003774"
+          "49": "978"
+

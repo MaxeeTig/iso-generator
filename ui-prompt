@@ -1,0 +1,100 @@
+#Target: User interface for SmartVista processing system H2H acquiring transaction generator
+#Key feature: Send iso8583 SmartVista dialect transactions to SmartVista host and get results - ok or error description
+#Transaction: sinle syncronous call to processing host with response and result
+#Scenario: a set of transactions grouped. Example: original purchase and reversal, original authorization and incremental authorization, pre-authorizatin and completion
+
+#User story
+1. Open ui on main tab
+2. Sign-on or sign-off with host
+3. Select scenario from the list 
+4. Run selected scenario
+5. See result - ok or error with explanation
+6. See the list of requests - responses in table form with key parameters 
+7. See full payload that was sent to host and returned from host in parced form by iso fields
+7. Manage settings:
+    - ip of host and port to connect to 
+    - variable parameters of transaction which can be changed by operator: 
+        select from list card PAN and expiry date, 
+        select merchant id, name, location, 
+        select transaction currency, and transaction amount
+    - other parametets like timestamps or stan to be generated automatically   
+ 
+
+##Main tab:
+- Separate button control for: 
+- Sign-on transaction to host with clear visual feedback (like 'signed-on'). Withoiut sign-on transactions can not be performed
+- Sign-off transaction to host with clear visual feedback   
+
+### List of scenarios - name + short description. 
+Each scenario stored in single YAML file and the list of files is loaded from fixed directory like ./scenarios
+Below is example of single scenario file 
+
+```scenarios:
+  - name: auth_reversal
+    description: Authorization 1100 then reversal 1420; RRN and PAN must match first step.
+    steps:
+      - id: auth
+        expect_mti: "1100"
+        validate:
+          field48_check_de3: true
+        respond:
+          mti: "1110"
+          field_overrides:
+            "39": "000"
+        reference_request:
+          t: "1100"
+          "2": "4111111111111111"
+          "3": "000000"
+          "4": "000000001000"
+          "12": "250403120000"
+          "14": "2512"
+          "15": "250403"
+          "18": "5999"
+          "22": "510101510301"
+          "32": "123456"
+          "37": "RRN100000001"
+          "41": "TERM0001"
+          "42": "MERCHANT00001"
+          "43": "ShopX                   CITY    PL"
+          "48": "009002003774"
+          "49": "978"
+      - id: reversal
+        expect_mti: "1420"
+        validate:
+          matches_step: auth
+        respond:
+          mti: "1430"
+          field_overrides:
+            "39": "000"
+        reference_request:
+          inherit_request_from: auth
+          field_overrides:
+            t: "1420"
+            "39": "000"
+          copy_response_fields:
+            "37": "37"
+```
+
+### Scenario selection checkboxs near each record 
+### Button to run and to stop scenario (or selected scenarios)
+
+
+##Results tab
+Display table with requests-responses and key fields 
+Requests and responses are stored in local database sqlite file and loaded from disk
+possibility to expand and view full dump of request-response 
+
+##Settings tab 
+Allow user to manage settings of generator
+Changed values are automatically stored (suggest to use the same database file)
+
+  
+
+
+
+
+
+
+
+
+

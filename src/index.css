@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html, body, #root {
+  min-height: 100%;
+}
+
+body {
+  @apply bg-shell text-white antialiased;
+  background-image:
+    radial-gradient(circle at top right, rgba(109,124,255,0.16), transparent 22%),
+    radial-gradient(circle at top left, rgba(139,92,246,0.12), transparent 18%),
+    linear-gradient(180deg, #0b0d13 0%, #090b10 100%);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255,255,255,0.12);
+  border-radius: 999px;
+}

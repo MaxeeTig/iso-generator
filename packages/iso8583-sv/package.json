@@ -1,0 +1,8 @@
+{
+  "name": "iso8583-sv",
+  "version": "0.0.1",
+  "type": "module",
+  "main": "index.js",
+  "exports": "./index.js",
+  "description": "SmartVista-style H2H ISO 8583 length-prefixed frame pack/unpack"
+}

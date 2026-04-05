@@ -1,0 +1,22 @@
+[Unit]
+Description=SmartVista-style H2H test host (ISO TCP emulator)
+After=network.target
+
+[Service]
+Type=simple
+User=svfe
+Group=svfe
+WorkingDirectory=/opt/iso-generator/emulator
+Environment=NODE_ENV=production
+Environment=SV_EMULATOR_HOST=0.0.0.0
+Environment=SV_EMULATOR_PORT=19100
+Environment=SV_REQUIRE_SIGNON=1
+ExecStart=/usr/bin/node index.js
+Restart=always
+RestartSec=3
+
+# Hardening (adjust User/Group and paths to match your VPS layout)
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

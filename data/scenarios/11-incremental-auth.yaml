@@ -1,0 +1,34 @@
+scenarios:
+  - name: incremental_authorization
+    description: >
+      Incremental authorization uses function code 181 in Field 24 (same MTI 1100 as normal auth).
+    steps:
+      - id: incremental
+        expect_mti: "1100"
+        validate:
+          field48_check_de3: true
+          expect_field_values:
+            "24": "181"
+        respond:
+          mti: "1110"
+          field_overrides:
+            "39": "000"
+        reference_request:
+          t: "1100"
+          "2": "4111111111111111"
+          "3": "000000"
+          "4": "000000001000"
+          "12": "250403120000"
+          "14": "2512"
+          "15": "250403"
+          "18": "5999"
+          "22": "510101510301"
+          "24": "181"
+          "32": "123456"
+          "37": "RRN100000001"
+          "41": "TERM0001"
+          "42": "MERCHANT00001"
+          "43": "ShopX                   CITY    PL"
+          "48": "009002003774"
+          "49": "978"
+
