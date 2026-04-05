@@ -3,6 +3,7 @@ import { Play, Power, PowerOff, RefreshCw, Settings, Table2, TerminalSquare } fr
 import Panel from './components/Panel'
 import StatusPill from './components/StatusPill'
 import FieldView from './components/FieldView'
+import { CardProfileSection, MerchantProfileSection } from './components/TransactionProfileEditors'
 import { api } from './lib/api'
 
 const FALLBACK_SETTINGS = {
@@ -17,16 +18,6 @@ const FALLBACK_SETTINGS = {
   currency: '978',
   amount: '10.00',
 }
-
-const CARD_OPTIONS = [
-  { pan: '4111111111111111', expiry: '2512', label: 'Visa test 1111 / 12-25' },
-  { pan: '5555444433331111', expiry: '2608', label: 'MC test 1111 / 08-26' },
-]
-
-const MERCHANT_OPTIONS = [
-  { merchantId: 'MERCHANT00001', merchantName: 'ShopX', merchantCity: 'CITY', merchantCountry: 'PL', label: 'ShopX / CITY / PL' },
-  { merchantId: 'MERCHANT00991', merchantName: 'FuelHub', merchantCity: 'GDANSK', merchantCountry: 'PL', label: 'FuelHub / GDANSK / PL' },
-]
 
 const tabs = [
   { id: 'main', label: 'Main', icon: TerminalSquare },
@@ -45,6 +36,20 @@ export default function App() {
   const [loadError, setLoadError] = useState(null)
   const [running, setRunning] = useState(false)
   const [selectedRecord, setSelectedRecord] = useState(null)
+  const [cardProfiles, setCardProfiles] = useState([])
+  const [merchantProfiles, setMerchantProfiles] = useState([])
+  const [profileEditorError, setProfileEditorError] = useState(null)
+
+  const refreshProfiles = useCallback(async () => {
+    try {
+      const [c, m] = await Promise.all([api.getCardProfiles(), api.getMerchantProfiles()])
+      setCardProfiles(c.profiles || [])
+      setMerchantProfiles(m.profiles || [])
+    } catch {
+      setCardProfiles([])
+      setMerchantProfiles([])
+    }
+  }, [])
 
   const refreshSession = useCallback(async () => {
     try {
@@ -65,13 +70,17 @@ export default function App() {
     async function boot() {
       setLoadError(null)
       try {
-        const [sRes, scenRes, txRes] = await Promise.all([
+        const [sRes, scenRes, txRes, cardRes, merchRes] = await Promise.all([
           api.getSettings().catch(() => null),
           api.getScenarios(),
           api.getTransactions(200).catch(() => ({ transactions: [] })),
+          api.getCardProfiles().catch(() => ({ profiles: [] })),
+          api.getMerchantProfiles().catch(() => ({ profiles: [] })),
         ])
         if (cancelled) return
         if (sRes) setSettings({ ...FALLBACK_SETTINGS, ...sRes })
+        setCardProfiles(cardRes.profiles || [])
+        setMerchantProfiles(merchRes.profiles || [])
         const list = scenRes.scenarios || []
         setScenarios(list)
         setSelectedScenarioNames(list[0] ? [list[0].name] : [])
@@ -94,6 +103,11 @@ export default function App() {
     return () => clearInterval(id)
   }, [refreshSession])
 
+  useEffect(() => {
+    if (activeTab !== 'settings') return
+    refreshProfiles()
+  }, [activeTab, refreshProfiles])
+
   const persistSettings = async (next) => {
     setSettings(next)
     try {
@@ -115,16 +129,6 @@ export default function App() {
   }
 
   const onSettingChange = (key, value) => persistSettings({ ...settings, [key]: value })
-
-  const applyCard = (idx) => {
-    const option = CARD_OPTIONS[idx]
-    persistSettings({ ...settings, pan: option.pan, expiry: option.expiry })
-  }
-
-  const applyMerchant = (idx) => {
-    const option = MERCHANT_OPTIONS[idx]
-    persistSettings({ ...settings, ...option })
-  }
 
   const mergeLoggedEntries = (e) => {
     if (e?.entry) setResults((c) => [e.entry, ...c])
@@ -407,21 +411,24 @@ export default function App() {
             </div>
           </Panel>
 
-          <Panel title="Transaction variables" subtitle="Card, merchant, currency, and amount">
+          <Panel title="Transaction variables" subtitle="Values persist in SQLite (settings row). Card and merchant presets are separate profile tables.">
             <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                <label>
-                  <div className="mb-2 text-sm text-slate-400">Card preset</div>
-                  <select onChange={(e) => applyCard(e.target.value)} className="w-full rounded-xl border border-line bg-black/20 px-4 py-2.5 outline-none focus:border-accent/40">
-                    {CARD_OPTIONS.map((card, index) => <option value={index} key={card.label}>{card.label}</option>)}
-                  </select>
-                </label>
-                <label>
-                  <div className="mb-2 text-sm text-slate-400">Merchant preset</div>
-                  <select onChange={(e) => applyMerchant(e.target.value)} className="w-full rounded-xl border border-line bg-black/20 px-4 py-2.5 outline-none focus:border-accent/40">
-                    {MERCHANT_OPTIONS.map((merchant, index) => <option value={index} key={merchant.label}>{merchant.label}</option>)}
-                  </select>
-                </label>
+              {profileEditorError && <p className="text-sm text-err">{profileEditorError}</p>}
+              <div className="grid gap-4 lg:grid-cols-2">
+                <CardProfileSection
+                  settings={settings}
+                  persistSettings={persistSettings}
+                  profiles={cardProfiles}
+                  onRefresh={refreshProfiles}
+                  onError={setProfileEditorError}
+                />
+                <MerchantProfileSection
+                  settings={settings}
+                  persistSettings={persistSettings}
+                  profiles={merchantProfiles}
+                  onRefresh={refreshProfiles}
+                  onError={setProfileEditorError}
+                />
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">

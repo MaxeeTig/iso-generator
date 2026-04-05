@@ -3,7 +3,22 @@ import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import fastifyStatic from '@fastify/static'
 import { config } from './config.js'
-import { initDatabase, loadSettings, saveSettings, listTransactions, clearTransactions, insertTransaction } from './db/index.js'
+import {
+  initDatabase,
+  loadSettings,
+  saveSettings,
+  listTransactions,
+  clearTransactions,
+  insertTransaction,
+  listCardProfiles,
+  createCardProfile,
+  updateCardProfile,
+  deleteCardProfile,
+  listMerchantProfiles,
+  createMerchantProfile,
+  updateMerchantProfile,
+  deleteMerchantProfile,
+} from './db/index.js'
 import { loadAllScenarios } from './services/scenarios.js'
 import { executeScenarioMock } from './services/mockExecutor.js'
 import { executeScenarioLive } from './services/liveExecutor.js'
@@ -41,6 +56,58 @@ async function buildApp() {
     const next = { ...cur, ...body }
     saveSettings(next)
     return loadSettings()
+  })
+
+  app.get('/api/profiles/cards', async () => ({ profiles: listCardProfiles() }))
+
+  app.post('/api/profiles/cards', async (req, reply) => {
+    try {
+      return createCardProfile(req.body || {})
+    } catch (e) {
+      return reply.code(400).send({ error: e.message })
+    }
+  })
+
+  app.put('/api/profiles/cards/:id', async (req, reply) => {
+    try {
+      const updated = updateCardProfile(req.params.id, req.body || {})
+      if (!updated) return reply.code(404).send({ error: 'Card profile not found' })
+      return updated
+    } catch (e) {
+      return reply.code(400).send({ error: e.message })
+    }
+  })
+
+  app.delete('/api/profiles/cards/:id', async (req, reply) => {
+    const ok = deleteCardProfile(req.params.id)
+    if (!ok) return reply.code(404).send({ error: 'Card profile not found' })
+    return { ok: true }
+  })
+
+  app.get('/api/profiles/merchants', async () => ({ profiles: listMerchantProfiles() }))
+
+  app.post('/api/profiles/merchants', async (req, reply) => {
+    try {
+      return createMerchantProfile(req.body || {})
+    } catch (e) {
+      return reply.code(400).send({ error: e.message })
+    }
+  })
+
+  app.put('/api/profiles/merchants/:id', async (req, reply) => {
+    try {
+      const updated = updateMerchantProfile(req.params.id, req.body || {})
+      if (!updated) return reply.code(404).send({ error: 'Merchant profile not found' })
+      return updated
+    } catch (e) {
+      return reply.code(400).send({ error: e.message })
+    }
+  })
+
+  app.delete('/api/profiles/merchants/:id', async (req, reply) => {
+    const ok = deleteMerchantProfile(req.params.id)
+    if (!ok) return reply.code(404).send({ error: 'Merchant profile not found' })
+    return { ok: true }
   })
 
   app.get('/api/transactions', async (req) => {

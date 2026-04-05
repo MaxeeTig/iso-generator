@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { config } from '../config.js'
 import { redactIsoFields } from '../lib/maskPan.js'
@@ -16,6 +17,17 @@ const DEFAULT_SETTINGS_ROW = {
   currency: '978',
   amount: '10.00',
 }
+
+/** Stable ids so INSERT OR IGNORE can repopulate empty DBs without duplicates. */
+const CARD_PROFILE_SEEDS = [
+  ['seed-card-visa', 'Visa test 1111 / 12-25', '4111111111111111', '2512', 0],
+  ['seed-card-mc', 'MC test 1111 / 08-26', '5555444433331111', '2608', 1],
+]
+
+const MERCHANT_PROFILE_SEEDS = [
+  ['seed-merchant-shopx', 'ShopX / CITY / PL', 'MERCHANT00001', 'ShopX', 'CITY', 'PL', 0],
+  ['seed-merchant-fuelhub', 'FuelHub / GDANSK / PL', 'MERCHANT00991', 'FuelHub', 'GDANSK', 'PL', 1],
+]
 
 let db = null
 let dbPath = null
@@ -76,6 +88,27 @@ function migrate() {
       DEFAULT_SETTINGS_ROW.amount,
     )
   }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS card_profiles (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      pan TEXT NOT NULL,
+      expiry TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS merchant_profiles (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      merchant_id TEXT NOT NULL,
+      merchant_name TEXT NOT NULL,
+      merchant_city TEXT NOT NULL,
+      merchant_country TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+  `)
+
+  ensureBuiltInProfileSeeds()
 }
 
 export function persist() {
@@ -85,6 +118,22 @@ export function persist() {
 export function getDb() {
   if (!db) throw new Error('Database not initialized')
   return db
+}
+
+function ensureBuiltInProfileSeeds() {
+  const d = getDb()
+  const insC = d.prepare(
+    'INSERT OR IGNORE INTO card_profiles (id, label, pan, expiry, sort_order) VALUES (?, ?, ?, ?, ?)',
+  )
+  for (const row of CARD_PROFILE_SEEDS) {
+    insC.run(...row)
+  }
+  const insM = d.prepare(
+    'INSERT OR IGNORE INTO merchant_profiles (id, label, merchant_id, merchant_name, merchant_city, merchant_country, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  )
+  for (const row of MERCHANT_PROFILE_SEEDS) {
+    insM.run(...row)
+  }
 }
 
 export function rowToSettings(row) {
@@ -171,6 +220,125 @@ export function listTransactions(limit = 200) {
 
 export function clearTransactions() {
   getDb().prepare('DELETE FROM transactions').run()
+}
+
+function rowToCardProfile(r) {
+  return { id: r.id, label: r.label, pan: r.pan, expiry: r.expiry }
+}
+
+function rowToMerchantProfile(r) {
+  return {
+    id: r.id,
+    label: r.label,
+    merchantId: r.merchant_id,
+    merchantName: r.merchant_name,
+    merchantCity: r.merchant_city,
+    merchantCountry: r.merchant_country,
+  }
+}
+
+export function listCardProfiles() {
+  ensureBuiltInProfileSeeds()
+  const rows = getDb()
+    .prepare('SELECT id, label, pan, expiry FROM card_profiles ORDER BY sort_order ASC, label ASC')
+    .all()
+  return rows.map(rowToCardProfile)
+}
+
+export function getCardProfileById(id) {
+  const row = getDb().prepare('SELECT id, label, pan, expiry FROM card_profiles WHERE id = ?').get(id)
+  return row ? rowToCardProfile(row) : null
+}
+
+export function createCardProfile(body) {
+  const label = String(body?.label ?? '').trim()
+  const pan = String(body?.pan ?? '').trim()
+  const expiry = String(body?.expiry ?? '').trim()
+  if (!label || !pan || !expiry) throw new Error('label, pan, and expiry are required')
+  const id = randomUUID()
+  const { n } = getDb().prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM card_profiles').get()
+  getDb()
+    .prepare('INSERT INTO card_profiles (id, label, pan, expiry, sort_order) VALUES (?, ?, ?, ?, ?)')
+    .run(id, label, pan, expiry, n)
+  return getCardProfileById(id)
+}
+
+export function updateCardProfile(id, body) {
+  const label = String(body?.label ?? '').trim()
+  const pan = String(body?.pan ?? '').trim()
+  const expiry = String(body?.expiry ?? '').trim()
+  if (!label || !pan || !expiry) throw new Error('label, pan, and expiry are required')
+  const r = getDb()
+    .prepare('UPDATE card_profiles SET label = ?, pan = ?, expiry = ? WHERE id = ?')
+    .run(label, pan, expiry, id)
+  if (r.changes === 0) return null
+  return getCardProfileById(id)
+}
+
+export function deleteCardProfile(id) {
+  const r = getDb().prepare('DELETE FROM card_profiles WHERE id = ?').run(id)
+  return r.changes > 0
+}
+
+export function listMerchantProfiles() {
+  ensureBuiltInProfileSeeds()
+  const rows = getDb()
+    .prepare(
+      'SELECT id, label, merchant_id, merchant_name, merchant_city, merchant_country FROM merchant_profiles ORDER BY sort_order ASC, label ASC',
+    )
+    .all()
+  return rows.map(rowToMerchantProfile)
+}
+
+export function getMerchantProfileById(id) {
+  const row = getDb()
+    .prepare(
+      'SELECT id, label, merchant_id, merchant_name, merchant_city, merchant_country FROM merchant_profiles WHERE id = ?',
+    )
+    .get(id)
+  return row ? rowToMerchantProfile(row) : null
+}
+
+export function createMerchantProfile(body) {
+  const label = String(body?.label ?? '').trim()
+  const merchantId = String(body?.merchantId ?? '').trim()
+  const merchantName = String(body?.merchantName ?? '').trim()
+  const merchantCity = String(body?.merchantCity ?? '').trim()
+  const merchantCountry = String(body?.merchantCountry ?? '').trim()
+  if (!label || !merchantId || !merchantName || !merchantCity || !merchantCountry) {
+    throw new Error('label and all merchant fields are required')
+  }
+  const id = randomUUID()
+  const { n } = getDb().prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM merchant_profiles').get()
+  getDb()
+    .prepare(
+      'INSERT INTO merchant_profiles (id, label, merchant_id, merchant_name, merchant_city, merchant_country, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(id, label, merchantId, merchantName, merchantCity, merchantCountry, n)
+  return getMerchantProfileById(id)
+}
+
+export function updateMerchantProfile(id, body) {
+  const label = String(body?.label ?? '').trim()
+  const merchantId = String(body?.merchantId ?? '').trim()
+  const merchantName = String(body?.merchantName ?? '').trim()
+  const merchantCity = String(body?.merchantCity ?? '').trim()
+  const merchantCountry = String(body?.merchantCountry ?? '').trim()
+  if (!label || !merchantId || !merchantName || !merchantCity || !merchantCountry) {
+    throw new Error('label and all merchant fields are required')
+  }
+  const r = getDb()
+    .prepare(
+      'UPDATE merchant_profiles SET label = ?, merchant_id = ?, merchant_name = ?, merchant_city = ?, merchant_country = ? WHERE id = ?',
+    )
+    .run(label, merchantId, merchantName, merchantCity, merchantCountry, id)
+  if (r.changes === 0) return null
+  return getMerchantProfileById(id)
+}
+
+export function deleteMerchantProfile(id) {
+  const r = getDb().prepare('DELETE FROM merchant_profiles WHERE id = ?').run(id)
+  return r.changes > 0
 }
 
 export function insertTransaction(row) {
