@@ -17,6 +17,8 @@ const FALLBACK_SETTINGS = {
   merchantCountry: 'PL',
   currency: '978',
   amount: '10.00',
+  selectedCardProfileId: null,
+  selectedMerchantProfileId: null,
 }
 
 const tabs = [
@@ -108,14 +110,14 @@ export default function App() {
     refreshProfiles()
   }, [activeTab, refreshProfiles])
 
-  const persistSettings = async (next) => {
+  const persistSettings = useCallback(async (next) => {
     setSettings(next)
     try {
       await api.putSettings(next)
     } catch {
       /* keep UI state; operator can retry */
     }
-  }
+  }, [])
 
   const selectedScenarios = useMemo(
     () => scenarios.filter((scenario) => selectedScenarioNames.includes(scenario.name)),
@@ -128,7 +130,34 @@ export default function App() {
     ))
   }
 
-  const onSettingChange = (key, value) => persistSettings({ ...settings, [key]: value })
+  const onSettingChange = (key, value) => {
+    let next = { ...settings, [key]: value }
+    if (key === 'pan' || key === 'expiry') {
+      const sid = next.selectedCardProfileId
+      if (sid && cardProfiles.length > 0) {
+        const p = cardProfiles.find((x) => x.id === sid)
+        if (!p || p.pan !== next.pan || p.expiry !== next.expiry) {
+          next = { ...next, selectedCardProfileId: '' }
+        }
+      }
+    }
+    if (['merchantId', 'merchantName', 'merchantCity', 'merchantCountry'].includes(key)) {
+      const sid = next.selectedMerchantProfileId
+      if (sid && merchantProfiles.length > 0) {
+        const p = merchantProfiles.find((x) => x.id === sid)
+        if (
+          !p ||
+          p.merchantId !== next.merchantId ||
+          p.merchantName !== next.merchantName ||
+          p.merchantCity !== next.merchantCity ||
+          p.merchantCountry !== next.merchantCountry
+        ) {
+          next = { ...next, selectedMerchantProfileId: '' }
+        }
+      }
+    }
+    persistSettings(next)
+  }
 
   const mergeLoggedEntries = (e) => {
     if (e?.entry) setResults((c) => [e.entry, ...c])
@@ -397,7 +426,7 @@ export default function App() {
       )}
 
       {activeTab === 'settings' && (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-6">
           <Panel title="Host connectivity" subtitle="Operator-managed network parameters (stored in SQLite)">
             <div className="grid gap-4 md:grid-cols-2">
               <label className="block">
@@ -431,27 +460,33 @@ export default function App() {
                 />
               </div>
 
-              <div className="grid gap-4 md:grid-cols-2">
-                {[
-                  ['pan', 'PAN'],
-                  ['expiry', 'Expiry YYMM'],
-                  ['merchantId', 'Merchant ID'],
-                  ['merchantName', 'Merchant name'],
-                  ['merchantCity', 'Merchant city'],
-                  ['merchantCountry', 'Merchant country'],
-                  ['currency', 'Currency'],
-                  ['amount', 'Amount'],
-                ].map(([key, label]) => (
-                  <label key={key}>
-                    <div className="mb-2 text-sm text-slate-400">{label}</div>
-                    <input value={settings[key]} onChange={(e) => onSettingChange(key, e.target.value)} className="w-full rounded-xl border border-line bg-black/20 px-4 py-2.5 font-mono outline-none focus:border-accent/40" />
-                  </label>
-                ))}
+              <div className="rounded-xl border border-line bg-black/10 p-4">
+                <div className="mb-1 text-sm font-semibold text-white">Transaction parameters</div>
+                <p className="mb-4 text-xs text-slate-500">
+                  Values sent with scenario steps (SQLite settings row). Populate from card/merchant profiles above, or edit here.
+                </p>
+                <div className="grid gap-4 md:grid-cols-2">
+                  {[
+                    ['pan', 'PAN'],
+                    ['expiry', 'Expiry YYMM'],
+                    ['merchantId', 'Merchant ID'],
+                    ['merchantName', 'Merchant name'],
+                    ['merchantCity', 'Merchant city'],
+                    ['merchantCountry', 'Merchant country'],
+                    ['currency', 'Currency'],
+                    ['amount', 'Amount'],
+                  ].map(([key, label]) => (
+                    <label key={key}>
+                      <div className="mb-2 text-sm text-slate-400">{label}</div>
+                      <input value={settings[key]} onChange={(e) => onSettingChange(key, e.target.value)} className="w-full rounded-xl border border-line bg-black/20 px-4 py-2.5 font-mono outline-none focus:border-accent/40" />
+                    </label>
+                  ))}
+                </div>
               </div>
             </div>
           </Panel>
 
-          <Panel title="Generated automatically" subtitle="Read-only operator notes" className="lg:col-span-2">
+          <Panel title="Generated automatically" subtitle="Read-only operator notes">
             <div className="grid gap-3 md:grid-cols-3">
               {['STAN is generated per request', 'Transmission timestamps are generated at run time', 'Response approvals and errors are shown with clear badges'].map((item) => (
                 <div key={item} className="rounded-xl border border-line bg-black/20 p-4 text-sm text-slate-300">{item}</div>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
 
 const inputClass =
@@ -8,21 +8,70 @@ const btnClass =
 const btnPrimaryClass =
   'rounded-xl border border-accent/40 bg-accent/15 px-3 py-2 text-sm font-medium text-white hover:bg-accent/25'
 
+function merchantFieldsMatch(s, p) {
+  return (
+    p.merchantId === s.merchantId &&
+    p.merchantName === s.merchantName &&
+    p.merchantCity === s.merchantCity &&
+    p.merchantCountry === s.merchantCountry
+  )
+}
+
+/** Stored id when valid; else single field match; '' = explicit unlink or ambiguous. */
+function resolveCardProfileSelect(settings, profiles) {
+  const id = settings.selectedCardProfileId
+  if (id === '') return ''
+  if (id) {
+    const p = profiles.find((x) => x.id === id)
+    if (p && p.pan === settings.pan && p.expiry === settings.expiry) return id
+    return ''
+  }
+  const matches = profiles.filter((p) => p.pan === settings.pan && p.expiry === settings.expiry)
+  if (matches.length === 1) return matches[0].id
+  return ''
+}
+
+function resolveMerchantProfileSelect(settings, profiles) {
+  const id = settings.selectedMerchantProfileId
+  if (id === '') return ''
+  if (id) {
+    const p = profiles.find((x) => x.id === id)
+    if (p && merchantFieldsMatch(settings, p)) return id
+    return ''
+  }
+  const matches = profiles.filter((p) => merchantFieldsMatch(settings, p))
+  if (matches.length === 1) return matches[0].id
+  return ''
+}
+
 export function CardProfileSection({ settings, persistSettings, profiles, onRefresh, onError }) {
-  const [sel, setSel] = useState('')
+  const sel = useMemo(() => resolveCardProfileSelect(settings, profiles), [settings, profiles])
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState({ label: '', pan: '', expiry: '' })
 
-  const applyPreset = (id) => {
+  useEffect(() => {
+    const id = settings.selectedCardProfileId
+    if (!id || id === '' || !profiles.length) return
     const p = profiles.find((x) => x.id === id)
-    if (!p) return
-    persistSettings({ ...settings, pan: p.pan, expiry: p.expiry })
-  }
+    if (!p || p.pan !== settings.pan || p.expiry !== settings.expiry) {
+      persistSettings({ ...settings, selectedCardProfileId: '' })
+    }
+  }, [settings.selectedCardProfileId, settings.pan, settings.expiry, profiles, persistSettings])
 
   const onSelectChange = (e) => {
     const id = e.target.value
-    setSel(id)
-    if (id) applyPreset(id)
+    if (!id) {
+      persistSettings({ ...settings, selectedCardProfileId: '' })
+      return
+    }
+    const p = profiles.find((x) => x.id === id)
+    if (!p) return
+    persistSettings({
+      ...settings,
+      pan: p.pan,
+      expiry: p.expiry,
+      selectedCardProfileId: id,
+    })
   }
 
   const editSelected = () => {
@@ -51,13 +100,16 @@ export function CardProfileSection({ settings, persistSettings, profiles, onRefr
   const remove = async () => {
     if (!sel) return
     if (!window.confirm('Delete this card profile?')) return
+    const removedId = sel
     try {
-      await api.deleteCardProfile(sel)
-      setSel('')
+      await api.deleteCardProfile(removedId)
       setEditingId(null)
       setForm({ label: '', pan: '', expiry: '' })
       onError(null)
       await onRefresh()
+      if (settings.selectedCardProfileId === removedId) {
+        persistSettings({ ...settings, selectedCardProfileId: '' })
+      }
     } catch (e) {
       onError(e.message)
     }
@@ -113,7 +165,7 @@ export function CardProfileSection({ settings, persistSettings, profiles, onRefr
 }
 
 export function MerchantProfileSection({ settings, persistSettings, profiles, onRefresh, onError }) {
-  const [sel, setSel] = useState('')
+  const sel = useMemo(() => resolveMerchantProfileSelect(settings, profiles), [settings, profiles])
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState({
     label: '',
@@ -123,7 +175,29 @@ export function MerchantProfileSection({ settings, persistSettings, profiles, on
     merchantCountry: '',
   })
 
-  const applyPreset = (id) => {
+  useEffect(() => {
+    const id = settings.selectedMerchantProfileId
+    if (!id || id === '' || !profiles.length) return
+    const p = profiles.find((x) => x.id === id)
+    if (!p || !merchantFieldsMatch(settings, p)) {
+      persistSettings({ ...settings, selectedMerchantProfileId: '' })
+    }
+  }, [
+    settings.selectedMerchantProfileId,
+    settings.merchantId,
+    settings.merchantName,
+    settings.merchantCity,
+    settings.merchantCountry,
+    profiles,
+    persistSettings,
+  ])
+
+  const onSelectChange = (e) => {
+    const id = e.target.value
+    if (!id) {
+      persistSettings({ ...settings, selectedMerchantProfileId: '' })
+      return
+    }
     const p = profiles.find((x) => x.id === id)
     if (!p) return
     persistSettings({
@@ -132,13 +206,8 @@ export function MerchantProfileSection({ settings, persistSettings, profiles, on
       merchantName: p.merchantName,
       merchantCity: p.merchantCity,
       merchantCountry: p.merchantCountry,
+      selectedMerchantProfileId: id,
     })
-  }
-
-  const onSelectChange = (e) => {
-    const id = e.target.value
-    setSel(id)
-    if (id) applyPreset(id)
   }
 
   const editSelected = () => {
@@ -179,13 +248,16 @@ export function MerchantProfileSection({ settings, persistSettings, profiles, on
   const remove = async () => {
     if (!sel) return
     if (!window.confirm('Delete this merchant profile?')) return
+    const removedId = sel
     try {
-      await api.deleteMerchantProfile(sel)
-      setSel('')
+      await api.deleteMerchantProfile(removedId)
       setEditingId(null)
       newProfile()
       onError(null)
       await onRefresh()
+      if (settings.selectedMerchantProfileId === removedId) {
+        persistSettings({ ...settings, selectedMerchantProfileId: '' })
+      }
     } catch (e) {
       onError(e.message)
     }

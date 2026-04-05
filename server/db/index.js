@@ -40,6 +40,12 @@ export async function initDatabase() {
   migrate()
 }
 
+function ensureSettingsColumn(name, sqlType) {
+  const cols = db.prepare('PRAGMA table_info(settings)').all()
+  if (cols.some((c) => c.name === name)) return
+  db.exec(`ALTER TABLE settings ADD COLUMN ${name} ${sqlType}`)
+}
+
 function migrate() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS settings (
@@ -70,6 +76,8 @@ function migrate() {
       explanation TEXT
     );
   `)
+  ensureSettingsColumn('selected_card_profile_id', 'TEXT')
+  ensureSettingsColumn('selected_merchant_profile_id', 'TEXT')
   const row = db.prepare('SELECT COUNT(*) AS c FROM settings').get()
   if (row.c === 0) {
     db.prepare(
@@ -149,21 +157,69 @@ export function rowToSettings(row) {
     merchantCountry: row.merchant_country,
     currency: row.currency,
     amount: row.amount,
+    selectedCardProfileId:
+      row.selected_card_profile_id === undefined || row.selected_card_profile_id === null
+        ? null
+        : row.selected_card_profile_id,
+    selectedMerchantProfileId:
+      row.selected_merchant_profile_id === undefined || row.selected_merchant_profile_id === null
+        ? null
+        : row.selected_merchant_profile_id,
   }
+}
+
+function merchantFieldsMatchProfile(s, p) {
+  return (
+    p.merchantId === s.merchantId &&
+    p.merchantName === s.merchantName &&
+    p.merchantCity === s.merchantCity &&
+    p.merchantCountry === s.merchantCountry
+  )
+}
+
+/** If no profile is linked (NULL) and exactly one saved profile matches current fields, link it once. */
+function backfillProfileSelections(s) {
+  if (!s) return s
+  let next = s
+  let changed = false
+  if (s.selectedCardProfileId == null) {
+    ensureBuiltInProfileSeeds()
+    const cards = listCardProfiles()
+    const matches = cards.filter((p) => p.pan === s.pan && p.expiry === s.expiry)
+    if (matches.length === 1) {
+      next = { ...next, selectedCardProfileId: matches[0].id }
+      changed = true
+    }
+  }
+  if (next.selectedMerchantProfileId == null) {
+    ensureBuiltInProfileSeeds()
+    const merchants = listMerchantProfiles()
+    const matches = merchants.filter((p) => merchantFieldsMatchProfile(next, p))
+    if (matches.length === 1) {
+      next = { ...next, selectedMerchantProfileId: matches[0].id }
+      changed = true
+    }
+  }
+  if (changed) saveSettings(next)
+  return next
 }
 
 export function loadSettings() {
   const row = getDb().prepare('SELECT * FROM settings WHERE id = 1').get()
-  return rowToSettings(row)
+  const s = rowToSettings(row)
+  return backfillProfileSelections(s)
 }
 
 export function saveSettings(s) {
+  const cardSel = s.selectedCardProfileId === undefined ? null : s.selectedCardProfileId
+  const merchSel = s.selectedMerchantProfileId === undefined ? null : s.selectedMerchantProfileId
   getDb()
     .prepare(
       `UPDATE settings SET
         host_ip = ?, host_port = ?, pan = ?, expiry = ?,
         merchant_id = ?, merchant_name = ?, merchant_city = ?, merchant_country = ?,
-        currency = ?, amount = ?
+        currency = ?, amount = ?,
+        selected_card_profile_id = ?, selected_merchant_profile_id = ?
        WHERE id = 1`,
     )
     .run(
@@ -177,6 +233,8 @@ export function saveSettings(s) {
       s.merchantCountry,
       s.currency,
       s.amount,
+      cardSel,
+      merchSel,
     )
 }
 
